@@ -964,18 +964,72 @@ function viewForms() {
   $$("[data-dl]").forEach(b => b.onclick = async () => { S.settings.docLang = b.dataset.dl; await saveSettings(); viewForms(); });
   $$("[data-signer]").forEach(b => b.onclick = async () => { S.settings.signer = b.dataset.signer; await saveSettings(); viewForms(); });
   $("#pr").onclick = () => window.print();
-  $("#dword").onclick = () => {
-    const dir = DOC_EN ? "ltr" : "rtl";
-    const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><style>body{direction:${dir};font-family:'Times New Roman','Traditional Arabic';font-size:14pt}.bh-rep{text-align:center;font-weight:bold}h1{text-align:center;font-size:17pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #333;padding:4px}.c{text-align:center}</style></head><body dir="${dir}">${wordify($("#doc").innerHTML)}</body></html>`;
-    download(new Blob(["﻿" + html], { type: "application/msword" }), `${key}-${todayISO()}.doc`);
-  };
+  $("#dword").onclick = () => download(new Blob(["\ufeff" + wordDocument($("#doc"), DOC_EN)], { type: "application/msword" }), `${key}-${todayISO()}.doc`);
 }
-/* Word لا يدعم flex: تُحوَّل الترويسة والتوقيعات إلى جداول بلا حدود */
-function wordify(h) {
-  const d = document.createElement("div"); d.innerHTML = h;
-  $$(".bh-cols", d).forEach(c => { const [a, l, e] = c.children; c.outerHTML = `<table dir="rtl" style="border:0"><tr><td style="border:0;text-align:right;width:42%"><b>${a.innerHTML}</b></td><td style="border:0;width:16%;text-align:center">${l.innerHTML}</td><td style="border:0;text-align:left;width:42%" dir="ltr"><b>${e.innerHTML}</b></td></tr></table>`; });
-  $$(".hdr-row, .sig", d).forEach(c => { const [a, b] = c.children; c.outerHTML = `<table style="border:0;margin-top:20px"><tr><td style="border:0">${a?.innerHTML || ""}</td><td style="border:0;text-align:end">${b?.innerHTML || ""}</td></tr></table>`; });
-  return d.innerHTML;
+/* تصدير Word: يقرأ Word ملف HTML لكنه يتجاهل ورقة أنماط البرنامج وflex وmax-width،
+   فتُكتب الأبعاد والخطوط مباشرة على العناصر: صفحة A4 بهوامش 2 سم، أعمدة ترويسة بعرض ثابت، شعار بحجم صريح. */
+function wordDocument(docEl, en) {
+  const dir = en ? "ltr" : "rtl", start = en ? "left" : "right", end = en ? "right" : "left";
+  const d = docEl.cloneNode(true);
+  d.querySelectorAll("[contenteditable]").forEach(x => x.removeAttribute("contenteditable"));
+  const NB = "border:none;mso-border-alt:none;padding:0";
+  // header: Arabic block | logo | English block — 7.4 cm + 2.2 cm + 7.4 cm = 17 cm of text width
+  d.querySelectorAll(".bh").forEach(bh => {
+    const rep = bh.querySelector(".bh-rep"), ar = bh.querySelector(".bh-ar"), en2 = bh.querySelector(".bh-en"), img = bh.querySelector(".bh-logo img");
+    const live = docEl.querySelector(".bh-logo img");
+    let logo = "";
+    if (img) {
+      const h = 76, nw = live?.naturalWidth || 1, nh = live?.naturalHeight || 1, w = Math.min(Math.round(h * nw / nh), 80);
+      const hh = Math.round(w * nh / nw);
+      logo = `<img src="${img.getAttribute("src")}" width="${w}" height="${hh}" style="width:${w}px;height:${hh}px" alt="">`;
+    }
+    const repLines = [...rep.children].map((x, i) => `<p align="center" style="margin:0;text-align:center;font-family:'${i ? "Times New Roman" : "Traditional Arabic"}';font-size:${i ? 11 : 13}pt;font-weight:bold" dir="${i ? "ltr" : "rtl"}">${x.innerHTML}</p>`).join("");
+    bh.outerHTML = `${repLines}
+      <table dir="rtl" width="643" style="width:17cm;border-collapse:collapse;table-layout:fixed;${NB};margin-top:6pt">
+        <col width="280"><col width="83"><col width="280">
+        <tr>
+          <td width="280" valign="middle" dir="rtl" style="width:7.4cm;${NB};text-align:right"><p dir="rtl" style="margin:0;text-align:right;font-family:'Traditional Arabic';font-size:11.5pt;font-weight:bold;line-height:130%">${ar.innerHTML}</p></td>
+          <td width="83" valign="middle" align="center" style="width:2.2cm;${NB};text-align:center">${logo}</td>
+          <td width="280" valign="middle" dir="ltr" style="width:7.4cm;${NB};text-align:left"><p dir="ltr" style="margin:0;text-align:left;font-family:'Times New Roman';font-size:10pt;font-weight:bold;line-height:125%">${en2.innerHTML}</p></td>
+        </tr>
+      </table>
+      <p style="margin:2pt 0 0;border-bottom:1.5pt solid #000;font-size:2pt">&nbsp;</p>`;
+  });
+  // reference / date line and signatures: two half-width cells without borders
+  d.querySelectorAll(".hdr-row, .sig").forEach(row => {
+    const [x, y] = row.children; const isSig = row.classList.contains("sig");
+    row.outerHTML = `${isSig ? '<p style="margin:0;font-size:12pt">&nbsp;</p><p style="margin:0;font-size:12pt">&nbsp;</p>' : ""}<table dir="${dir}" width="643" style="width:17cm;border-collapse:collapse;table-layout:fixed;${NB};margin-top:${isSig ? 30 : 8}pt">
+      <tr><td width="321" style="width:8.5cm;${NB};text-align:${start};font-size:${isSig ? 13 : 11.5}pt;${isSig ? "font-weight:bold;" : ""}vertical-align:top">${x?.innerHTML || ""}</td>
+      <td width="321" style="width:8.5cm;${NB};text-align:${end};font-size:${isSig ? 13 : 11.5}pt;${isSig ? "font-weight:bold;" : ""}vertical-align:top">${y?.innerHTML || ""}</td></tr></table>`;
+  });
+  // data tables: full width, visible borders, fixed label column on key/value sheets
+  d.querySelectorAll("table").forEach(t => {
+    if (t.getAttribute("style")?.includes("border:none")) return;
+    t.setAttribute("width", "643"); t.setAttribute("dir", dir);
+    t.setAttribute("style", `width:17cm;border-collapse:collapse;font-size:${t.classList.contains("list") ? 10 : 11}pt`);
+    t.querySelectorAll("th, td").forEach(c => c.setAttribute("style", `border:1px solid #333;padding:3pt 5pt;text-align:${start};vertical-align:top;${c.tagName === "TH" ? "background:#f2f2f2;font-weight:bold;" : ""}${c.getAttribute("style") || ""}`));
+    if (t.classList.contains("kv")) {
+      t.style.tableLayout = "fixed";
+      t.insertAdjacentHTML("afterbegin", '<colgroup><col width="220" style="width:5.8cm"><col width="423" style="width:11.2cm"></colgroup>');
+      t.querySelectorAll("tr").forEach(tr => { const [th, td2] = tr.children; th?.setAttribute("width", "220"); td2?.setAttribute("width", "423"); });
+    }
+  });
+  d.querySelectorAll("h1").forEach(h => h.setAttribute("style", "text-align:center;font-size:17pt;text-decoration:underline;margin:14pt 0"));
+  d.querySelectorAll("h1 small").forEach(x => x.setAttribute("style", "font-size:12pt;text-decoration:none"));
+  d.querySelectorAll("h3").forEach(h => h.setAttribute("style", "font-size:13pt;margin:10pt 0 4pt"));
+  d.querySelectorAll(".c").forEach(x => x.setAttribute("align", "center"));
+  d.querySelectorAll(".blank").forEach(x => x.setAttribute("style", "color:#777"));
+  const font = en ? "'Times New Roman'" : "'Traditional Arabic','Times New Roman'";
+  return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="utf-8"><meta name="ProgId" content="Word.Document">
+<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom><w:DoNotOptimizeForBrowser/></w:WordDocument></xml><![endif]-->
+<style>
+@page WordSection1 { size: 21cm 29.7cm; margin: 2cm 2cm 2cm 2cm; mso-header-margin: 1cm; mso-footer-margin: 1cm; }
+div.WordSection1 { page: WordSection1; }
+body { font-family: ${font}; font-size: ${en ? 12.5 : 14}pt; line-height: ${en ? 135 : 150}%; }
+p { margin: 0 0 6pt; } .c { text-align: center; } .big { font-size: 18pt; }
+</style></head>
+<body dir="${dir}" lang="${en ? "EN-US" : "AR-DZ"}"><div class="WordSection1" dir="${dir}">${d.innerHTML}</div></body></html>`;
 }
 
 /* ================= المرجع القانوني ================= */
