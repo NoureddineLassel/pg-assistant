@@ -1,7 +1,7 @@
 {
   "name": "pg-assistant-desktop",
   "productName": "مساعد رئيس القسم",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "نسخة سطح المكتب (Windows / macOS / Linux) من برنامج مساعد رئيس القسم",
   "main": "main.js",
   "scripts": {

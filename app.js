@@ -147,6 +147,7 @@ function computeAlerts() {
     const nm = nameOf("students", d.student);
     if (d.plagiarism && +d.plagiarism > +st.plagiarismMax) A.push(["crit", L(`نسبة تشابه ${d.plagiarism}% في أطروحة ${nm}`, `Similarity ${d.plagiarism}% in ${nm}'s thesis`), "defenses"]);
     if (d.reportsDue && d.reportsDue < today && d.stage === "في الخبرة") A.push(["warn", L(`انقضى أجل المقررين: ${nm}`, `Reviewers' deadline passed: ${nm}`), "defenses"]);
+    if (["في الخبرة", "مبرمجة"].includes(d.stage) && lines(d.jury).length < jurySize()) A.push(["warn", L(`لجنة المناقشة غير مكتملة (${lines(d.jury).length}/${jurySize()}): ${nm}`, `Defense jury incomplete (${lines(d.jury).length}/${jurySize()}): ${nm}`), "defenses"]);
     if (d.stage === "نوقشت" && !d.finalDeposit) A.push(["warn", L(`لم تودع النسخة النهائية: ${nm}`, `Final copy not deposited: ${nm}`), "defenses"]);
   }
   for (const s of S.data.stages) if (s.state === "منجز" && !s.report) A.push(["warn", L(`تقرير التربص غير مستلم: ${s.person}`, `Training report missing: ${s.person}`), "stages"]);
@@ -819,9 +820,26 @@ function docHeader(ref = "") {
     </div></div>
   <div class="hdr-row"><span contenteditable="true">${D("الرقم", "Ref.")}: ${esc(ref) || "......../" + new Date().getFullYear()}</span><span contenteditable="true">${D(`${esc(s.city)} في: `, `${esc(s.cityEn)}, `)}${fmtDate(todayISO())}</span></div>`;
 }
-const sig = (r = D("رئيس القسم", "Head of Department"), l = D("رئيس القسم المساعد لما بعد التدرج", "Assistant Head for Postgraduate Studies")) => `<div class="sig"><span contenteditable="true">${l}</span><span contenteditable="true">${r}</span></div>`;
+/* صاحب الإمضاء في الوثائق: رئيس القسم أو نائب العميد (يُختار من صفحة النماذج) */
+const SIGNERS = {
+  head: { ar: "رئيس القسم", en: "Head of Department", name: "head" },
+  vicedean: { ar: "نائب العميد لما بعد التدرج والعلاقات الخارجية", en: "Vice-Dean for Postgraduate Studies and External Relations", name: "viceDean" }
+};
+function signerTitle() {
+  const sg = SIGNERS[S.settings.signer] || SIGNERS.head; const name = S.settings[sg.name];
+  return D(sg.ar, sg.en) + (name ? `<br><span class="signame">${esc(name)}</span>` : "");
+}
+/* لجنة المناقشة: عدد الأعضاء من الإعدادات (5 افتراضيا) والصفات الافتراضية */
+const JURY_ROLES = [["رئيسا", "President"], ["مشرفا ومقررا", "Supervisor & rapporteur"], ["ممتحنا", "Examiner"], ["ممتحنا", "Examiner"], ["ممتحنا", "Examiner"], ["ممتحنا", "Examiner"], ["ممتحنا", "Examiner"]];
+const jurySize = () => Math.max(3, +S.settings.jurySize || 5);
+const juryRole = i => D(...(JURY_ROLES[Math.min(i, JURY_ROLES.length - 1)]));
+const sig = (r = signerTitle(), l = D("رئيس القسم المساعد لما بعد التدرج", "Assistant Head for Postgraduate Studies")) => `<div class="sig"><span contenteditable="true">${l}</span><span contenteditable="true">${r}</span></div>`;
 const kv = rows => `<table class="kv">${rows.map(([a, b, h]) => `<tr><th>${a}</th><td contenteditable="true" ${h ? `style="height:${h}px"` : ""}>${esc(b ?? "")}</td></tr>`).join("")}</table>`;
-const juryRows = j => (lines(j).length ? lines(j) : ["", "", "", ""]).map(l => l.split(/\s*-\s*/));
+const juryRows = j => {
+  const rows = lines(j).map(l => l.split(/\s*-\s*/));
+  while (rows.length < jurySize()) rows.push(["", "", "", ""]);
+  return rows.map((c, i) => { if (!c[3]) c[3] = juryRole(i); return c; });
+};
 
 function renderTemplate(key, r) {
   const s = S.settings; const T = TEMPLATES[key];
@@ -848,18 +866,18 @@ function renderTemplate(key, r) {
       <p>${D(`أنا الممضي(ة) أسفله ${ed(sup?.name)}، ${ed(td(sup?.rank))}، المشرف(ة) على أطروحة الطالب(ة) ${ed(st?.name)} الموسومة بـ: ${ed(st?.topic)}`, `I, the undersigned ${ed(sup?.name)}, ${ed(td(sup?.rank))}, supervisor of the thesis by ${ed(st?.name)} entitled: ${ed(st?.topic)}`)}</p>
       <p><b>${D("تقييم العمل:", "Assessment of the work:")}</b></p><p>${blank(80)}</p><p><b>${D("النشر العلمي والمداخلات:", "Publications and conference papers:")}</b></p><p>${blank(60)}</p>
       <p>${D("وعليه أوافق على إيداع الأطروحة قصد مناقشتها، وأقترح أعضاء لجنة المناقشة الآتية أسماؤهم:", "I therefore approve the submission of the thesis for defense and propose the following jury:")}</p>
-      <table>${juryHead}</tr>${[["رئيسا", "President"], ["مشرفا ومقررا", "Supervisor & rapporteur"], ["ممتحنا", "Examiner"], ["ممتحنا", "Examiner"], ["ممتحنا", "Examiner"], ["ممتحنا", "Examiner"]].map(([a, e]) => `<tr><td contenteditable="true"></td><td contenteditable="true"></td><td contenteditable="true"></td><td>${D(a, e)}</td></tr>`).join("")}</table>
+      <table>${juryHead}</tr>${Array.from({ length: jurySize() }, (_, i) => `<tr><td contenteditable="true"></td><td contenteditable="true"></td><td contenteditable="true"></td><td>${juryRole(i)}</td></tr>`).join("")}</table>
       <div class="sig"><span></span><span>${D("المشرف", "Supervisor")}</span></div>`;
     case "reporter": return `${docHeader()}<p>${D("إلى السيد(ة) الأستاذ(ة):", "To Professor:")} ${blank(25)}</p><p>${blank(25)}</p>
       <p><b>${D("الموضوع:", "Subject:")}</b> ${D("إرسال أطروحة دكتوراه للخبرة.", "Doctoral thesis for review.")}</p>
       <p>${D(`تحية طيبة وبعد، يشرفني أن أرسل إليكم نسخة من أطروحة الدكتوراه للطالب(ة) ${ed(st?.name)} الموسومة بـ: ${ed(r?.title || st?.topic)}، تحت إشراف ${ed(sup?.name)}، وذلك بعد مصادقة المجلس العلمي للكلية ${r?.csfDate ? "بتاريخ " + fmtDate(r.csfDate) : ""} على تعيينكم عضوا في لجنة المناقشة.`, `Dear Colleague, please find enclosed a copy of the doctoral thesis by ${ed(st?.name)}, entitled ${ed(r?.title || st?.topic)}, supervised by ${ed(sup?.name)}, following the Faculty Scientific Council's approval ${r?.csfDate ? "on " + fmtDate(r.csfDate) : ""} of your appointment to the defense jury.`)}</p>
-      <p>${D(`نرجو منكم التكرم بإرسال تقريركم في أجل أقصاه ${ed(fmtDate(r?.reportsDue))}.`, `We kindly ask you to send your report no later than ${ed(fmtDate(r?.reportsDue))}.`)}</p><p>${D("تقبلوا منا فائق التقدير والاحترام.", "Yours sincerely,")}</p>${sig(D("رئيس القسم", "Head of Department"), "")}`;
+      <p>${D(`نرجو منكم التكرم بإرسال تقريركم في أجل أقصاه ${ed(fmtDate(r?.reportsDue))}.`, `We kindly ask you to send your report no later than ${ed(fmtDate(r?.reportsDue))}.`)}</p><p>${D("تقبلوا منا فائق التقدير والاحترام.", "Yours sincerely,")}</p>${sig(signerTitle(), "")}`;
     case "announce": return `${docHeader()}<h1>${D("إعلان عن مناقشة أطروحة دكتوراه", "Notice of Doctoral Thesis Defense")}</h1>
       <p class="c">${D(`يعلن ${esc(s.department)} عن مناقشة أطروحة الدكتوراه للطالب(ة):`, `The ${esc(s.departmentEn)} announces the doctoral thesis defense of:`)}</p><p class="c big"><b>${ed(st?.name)}</b></p>
       <p class="c">${D("الموسومة بـ:", "entitled:")} ${ed(r?.title || st?.topic)}</p>
       <p class="c">${D(`وذلك يوم ${ed(fmtDate(r?.defenseDate))} بـ ${ed(r?.room)}، أمام لجنة المناقشة المكونة من:`, `on ${ed(fmtDate(r?.defenseDate))} in ${ed(r?.room)}, before the jury composed of:`)}</p>
       <table>${juryHead}</tr>${juryRows(r?.jury).map(c => `<tr>${[0, 1, 2, 3].map(i => `<td contenteditable="true">${esc(c[i] || "")}</td>`).join("")}</tr>`).join("")}</table>
-      <p class="c" style="margin-top:20px">${D("المناقشة علنية ومفتوحة للجميع.", "The defense is public and open to all.")}</p>${sig(D("رئيس القسم", "Head of Department"), "")}`;
+      <p class="c" style="margin-top:20px">${D("المناقشة علنية ومفتوحة للجميع.", "The defense is public and open to all.")}</p>${sig(signerTitle(), "")}`;
     case "defenseMinutes": return `${docHeader()}<h1>${D("محضر مناقشة أطروحة دكتوراه", "Minutes of Doctoral Thesis Defense")}</h1>
       <p>${D(`في يوم ${ed(fmtDate(r?.defenseDate))}، وعلى الساعة ${blank(6)}، اجتمعت بـ ${ed(r?.room)} لجنة المناقشة المعيّنة بموجب مستخرج محضر المجلس العلمي للكلية ${r?.csfDate ? "المؤرخ في " + fmtDate(r.csfDate) : ""}، والمكونة من:`, `On ${ed(fmtDate(r?.defenseDate))} at ${blank(6)}, the defense jury appointed by the Faculty Scientific Council ${r?.csfDate ? "on " + fmtDate(r.csfDate) : ""} met in ${ed(r?.room)}. The jury was composed of:`)}</p>
       <table>${juryHead}<th>${D("الإمضاء", "Signature")}</th></tr>${juryRows(r?.jury).map(c => `<tr>${[0, 1, 2, 3].map(i => `<td contenteditable="true">${esc(c[i] || "")}</td>`).join("")}<td></td></tr>`).join("")}</table>
@@ -883,7 +901,7 @@ function renderTemplate(key, r) {
     case "eventCard": return `${docHeader()}<h1>${D("بطاقة تقنية لتظاهرة علمية", "Scientific Event Technical Sheet")}</h1>${kv([[D("عنوان التظاهرة", "Title"), r?.title], [D("النوع", "Type"), td(r?.kind)], [D("التاريخ", "Date"), fmtDate(r?.date)], [D("رئيس التظاهرة", "Chair"), r?.coordinator], [D("الشركاء", "Partners"), r?.partners], [D("عدد المشاركين المتوقع", "Expected participants"), r?.participants], ...[["الإشكالية والأهداف", "Rationale and objectives"], ["المحاور", "Themes"], ["اللجنة العلمية", "Scientific committee"], ["اللجنة التنظيمية", "Organising committee"], ["الميزانية التقديرية", "Estimated budget"]].map(([a, e]) => [D(a, e), "", 70])])}${sig()}`;
     case "studentCard": return `${docHeader()}<h1>${D("بطاقة متابعة طالب دكتوراه", "Doctoral Student Record Card")}</h1>${kv([[D("الاسم واللقب", "Full name"), st?.name], [D("رقم التسجيل", "Registration no."), st?.regNo], [D("نوع التكوين", "Programme"), td(st?.track)], [D("التخصص", "Specialty"), st?.specialty], [D("سنة أول تسجيل", "First registration"), st?.firstYear], [D("سنة التكوين الحالية", "Current year"), st ? studyYear(st) : ""], [D("النص المطبق", "Applicable regulation"), st ? applicableText(st, D) : ""], [D("المشرف", "Supervisor"), sup?.name], [D("المشرف المساعد", "Co-supervisor"), nameOf("supervisors", st?.coSupervisor)], [D("مخبر الاستقبال", "Host lab"), st?.lab], [D("الموضوع", "Topic"), st?.topic], [D("الوضعية", "Status"), td(st?.status)], [D("ميثاق الأطروحة", "Thesis charter"), st ? (st.charter ? D("موقع", "Signed") : D("غير موقع", "Not signed")) : ""], [D("التكوين المرافق", "Complementary training"), st?.training ? st.training + D(" ساعة", " h") : ""]])}
       <h3>${D("المرافعات الدورية", "Progress seminars")}</h3><table><tr><th>${D("التاريخ", "Date")}</th><th>${D("الحضور", "Attendance")}</th><th>${D("التقدم", "Progress")}</th><th>${D("التقييم", "Evaluation")}</th></tr>${S.data.seminars.filter(x => x.student === st?.id).map(x => `<tr><td>${fmtDate(x.date)}</td><td>${esc(td(x.attended))}</td><td>${esc(x.progress ?? "")}%</td><td>${esc(td(x.evaluation ?? ""))}</td></tr>`).join("") || `<tr><td colspan="4">—</td></tr>`}</table>`;
-    case "letter": return `${docHeader(r?.number)}<p>${D("إلى:", "To:")} ${ed(r?.party)}</p><p><b>${D("الموضوع:", "Subject:")}</b> ${ed(r?.subject)}</p>${r?.ref ? `<p><b>${D("المرجع:", "Reference:")}</b> ${esc(r.ref)}</p>` : ""}<p>${D("تحية طيبة وبعد،", "Dear Sir/Madam,")}</p><p>${blank(90)}</p><p>${D("تقبلوا منا فائق التقدير والاحترام.", "Yours faithfully,")}</p>${sig(D("رئيس القسم", "Head of Department"), "")}`;
+    case "letter": return `${docHeader(r?.number)}<p>${D("إلى:", "To:")} ${ed(r?.party)}</p><p><b>${D("الموضوع:", "Subject:")}</b> ${ed(r?.subject)}</p>${r?.ref ? `<p><b>${D("المرجع:", "Reference:")}</b> ${esc(r.ref)}</p>` : ""}<p>${D("تحية طيبة وبعد،", "Dear Sir/Madam,")}</p><p>${blank(90)}</p><p>${D("تقبلوا منا فائق التقدير والاحترام.", "Yours faithfully,")}</p>${sig(signerTitle(), "")}`;
     case "list": return listDoc();
     case "program": return programDoc();
     case "annual": return annualReport();
@@ -918,7 +936,7 @@ function annualReport() {
   <h3>${D("3. البحث العلمي", "3. Research")}</h3><p>${D(`مشاريع ومخابر: ${S.data.research.length} · منشورات السنة: ${cnt(S.data.production, yrPub)} منها ${cnt(S.data.production, p => p.rank && yrPub(p))} في مجلات مصنفة.`, `Projects and labs: ${S.data.research.length} · Publications this year: ${cnt(S.data.production, yrPub)}, of which ${cnt(S.data.production, p => p.rank && yrPub(p))} in ranked journals.`)}</p>
   <h3>${D("4. العلاقات الخارجية", "4. External relations")}</h3><p>${D(`اتفاقيات سارية: ${inForce} · تربصات ممنوحة: ${granted} · تظاهرات منجزة: ${held}.`, `Agreements in force: ${inForce} · Training stays granted: ${granted} · Events held: ${held}.`)}</p>
   <h3>${D("5. مؤشرات الأداء", "5. Performance indicators")}</h3><table><tr><th>${D("المؤشر", "Indicator")}</th><th>${D("القيمة", "Value")}</th><th>${D("المستهدف", "Target")}</th></tr>${K.map(k => `<tr><td>${k.l}</td><td>${k.v ?? "—"}${k.v != null ? k.u : ""}</td><td>${k.t ?? ""}${k.t !== "" ? k.u : ""}</td></tr>`).join("")}</table>
-  <h3>${D("6. صعوبات واقتراحات", "6. Difficulties and proposals")}</h3><p>${blank(80)}</p>${sig(D("رئيس القسم", "Head of Department"), S.settings.assistant || D("رئيس القسم المساعد", "Assistant Head"))}`;
+  <h3>${D("6. صعوبات واقتراحات", "6. Difficulties and proposals")}</h3><p>${blank(80)}</p>${sig(signerTitle(), S.settings.assistant || D("رئيس القسم المساعد", "Assistant Head"))}`;
 }
 function viewForms() {
   setTitle(L("النماذج والمراسلات", "Forms & letters"), L("كل وثيقة تحمل ترويسة عربية وإنجليزية، وتُملأ آليا من السجلات وتُعدَّل مباشرة قبل الطباعة", "Every document carries an Arabic and English header, is filled from the registers and can be edited before printing"));
@@ -933,6 +951,7 @@ function viewForms() {
       ${key === "list" ? `<select id="tl" aria-label="${L("السجل", "Register")}">${Object.keys(SCHEMAS).map(k => `<option value="${k}" ${k === (S.filters.listType || "students") ? "selected" : ""}>${esc(t(SCHEMAS[k].title))}</option>`).join("")}</select>${S.filters.listIds ? `<span class="chip ink">${L("حسب التصفية الحالية", "Current filter")}</span>` : ""}` : ""}
       ${key === "program" ? `<select id="tyear" aria-label="${L("السنة الجامعية", "Academic year")}">${[...new Set([-2, -1, 0, 1, 2, 3].map(d => acadStart() + d).concat(Object.keys(S.plans).map(Number)))].sort((a, b) => a - b).map(v => `<option value="${v}" ${v === (S.filters.progYear ?? acadStart()) ? "selected" : ""}>${acadLabel(v)}${S.plans[v] ? " ●" : ""}</option>`).join("")}</select>` : ""}
       ${T.src ? `<select id="tr" aria-label="${L("السجل المصدر", "Source record")}"><option value="">${L("— نموذج فارغ —", "— blank form —")}</option>${recs.map(r => `<option value="${r.id}" ${r.id === recId ? "selected" : ""}>${esc(displayOf(T.src, r))}</option>`).join("")}</select>` : ""}
+      <div class="seg" role="group" aria-label="${L("صاحب الإمضاء", "Signatory")}" title="${L("صاحب الإمضاء", "Signatory")}"><button data-signer="head" class="${(S.settings.signer || "head") === "head" ? "on" : ""}">${L("إمضاء: رئيس القسم", "Signed: Head of Dept.")}</button><button data-signer="vicedean" class="${S.settings.signer === "vicedean" ? "on" : ""}">${L("إمضاء: نائب العميد", "Signed: Vice-Dean")}</button></div>
       <div class="seg" role="group" aria-label="${L("لغة الوثيقة", "Document language")}"><button data-dl="ar" class="${!DOC_EN ? "on" : ""}">عربية</button><button data-dl="en" class="${DOC_EN ? "on" : ""}">English</button></div>
       <span class="spacer"></span>
       <button class="btn" id="dword">${L("تنزيل Word", "Download Word")}</button><button class="btn primary" id="pr">${L("طباعة / حفظ PDF", "Print / save PDF")}</button></div>
@@ -943,6 +962,7 @@ function viewForms() {
   if ($("#tyear")) $("#tyear").onchange = e => { S.filters.progYear = +e.target.value; viewForms(); };
   if ($("#tr")) $("#tr").onchange = e => { S.filters.tplRec = e.target.value || "__none"; viewForms(); };
   $$("[data-dl]").forEach(b => b.onclick = async () => { S.settings.docLang = b.dataset.dl; await saveSettings(); viewForms(); });
+  $$("[data-signer]").forEach(b => b.onclick = async () => { S.settings.signer = b.dataset.signer; await saveSettings(); viewForms(); });
   $("#pr").onclick = () => window.print();
   $("#dword").onclick = () => {
     const dir = DOC_EN ? "ltr" : "rtl";
@@ -1051,8 +1071,8 @@ function viewSettings() {
   setTitle(L("الإعدادات والنسخ الاحتياطي", "Settings & backup"), L("بيانات المؤسسة، القيم المرجعية، وحفظ البيانات أو نقلها إلى جهاز آخر", "Institution details, reference values, and saving or moving your data"));
   const s = S.settings;
   const F = [["republic", "republicEn", L("الترويسة الأولى", "Top line")], ["ministry", "ministryEn", L("الوزارة", "Ministry")], ["university", "universityEn", L("الجامعة", "University")], ["faculty", "facultyEn", L("الكلية", "Faculty")], ["department", "departmentEn", L("القسم", "Department")], ["city", "cityEn", L("المدينة", "City")]];
-  const P = [["assistant", L("اسم رئيس القسم المساعد", "Assistant Head's name")], ["head", L("اسم رئيس القسم", "Head of Department's name")]];
-  const N = [["normalYears", L("المدة العادية للدكتوراه ل.م.د (سنوات)", "Normal LMD doctorate duration (years)")], ["maxYears", L("المدة القصوى مع التمديد (سنوات)", "Maximum duration with extensions (years)")], ["maxPerSupervisor", L("الحد الأقصى للطلبة لكل مشرف", "Max students per supervisor")], ["plagiarismMax", L("حد التنبيه لنسبة التشابه %", "Similarity alert threshold %")]];
+  const P = [["assistant", L("اسم رئيس القسم المساعد", "Assistant Head's name")], ["head", L("اسم رئيس القسم", "Head of Department's name")], ["viceDean", L("اسم نائب العميد لما بعد التدرج والعلاقات الخارجية", "Vice-Dean for Postgraduate Studies' name")]];
+  const N = [["normalYears", L("المدة العادية للدكتوراه ل.م.د (سنوات)", "Normal LMD doctorate duration (years)")], ["maxYears", L("المدة القصوى مع التمديد (سنوات)", "Maximum duration with extensions (years)")], ["maxPerSupervisor", L("الحد الأقصى للطلبة لكل مشرف", "Max students per supervisor")], ["plagiarismMax", L("حد التنبيه لنسبة التشابه %", "Similarity alert threshold %")], ["jurySize", L("عدد أعضاء لجنة المناقشة", "Number of defense jury members")]];
   const total = Object.values(S.data).reduce((n, a) => n + a.length, 0);
   $("#view").innerHTML = `<div class="grid two">
     <section class="panel"><h2>${L("ترويسة الوثائق (عربي / إنجليزي)", "Document header (Arabic / English)")}</h2><form id="sf" class="form">
@@ -1176,8 +1196,8 @@ async function seedSample() {
   const S0 = [["أمينة بلقاسم", "دكتوراه ل.م.د", "دراسات أمنية واستراتيجية", y - 4, 0, "ممدد", true, "الأمن الطاقوي في منطقة الساحل"], ["يوسف عمراني", "دكتوراه ل.م.د", "سياسات عامة", y - 2, 2, "مسجل", true, "رقمنة الإدارة المحلية في الجزائر"], ["خديجة سالمي", "دكتوراه ل.م.د", "علاقات دولية", y, 1, "مسجل", false, "الدبلوماسية الاقتصادية الجزائرية في إفريقيا"], ["مراد حداد", "دكتوراه ل.م.د", "سياسات عامة", y - 1, 2, "مسجل", true, "السياسة البيئية والتنمية المستدامة"], ["ليلى قاسمي", "دكتوراه ل.م.د", "سياسات عامة", y - 3, 2, "مسجل", true, "الحوكمة المحلية والمشاركة"], ["رضا بوزيد", "دكتوراه علوم", "علوم سياسية", 2016, 0, "مسجل", true, "التحولات الديمقراطية في المنطقة المغاربية"], ["سارة مداني", "دكتوراه ل.م.د", "دراسات أمنية واستراتيجية", y - 3, 1, "ناقش", true, "الأمن السيبراني والسيادة الرقمية"]];
   for (const [name, track, specialty, firstYear, si, status, charter, topic] of S0)
     sts.push(await add("students", { name, track, specialty, firstYear, supervisor: sp[si], status, charter, topic, regNo: `D${firstYear}-${String(sts.length + 11).padStart(3, "0")}`, lastReinscription: status === "ناقش" ? y - 1 : y, logbook: charter, training: charter ? 40 : 0 }));
-  await add("defenses", { student: sts[6], title: "الأمن السيبراني والسيادة الرقمية", stage: "نوقشت", depositDate: d(1, 12, y - 1), plagiarism: 9, cscDate: d(2, 3, y - 1), csfDate: d(2, 20, y - 1), defenseDate: d(6, 10, y - 1), result: "مشرف جدا", finalDeposit: true, room: "قاعة المناقشات", jury: "أ.د. محمد بوعلام - أستاذ - جامعة باتنة 1 - رئيسا\nد. سعاد مرابط - أستاذ محاضر أ - جامعة بسكرة - مشرفا ومقررا\nد. كمال زروقي - أستاذ محاضر أ - جامعة بسكرة - ممتحنا" });
-  await add("defenses", { student: sts[0], title: "الأمن الطاقوي في منطقة الساحل", stage: "في الخبرة", depositDate: addDays(todayISO(), -50), plagiarism: 12, cscDate: addDays(todayISO(), -35), csfDate: addDays(todayISO(), -20), reportsDue: addDays(todayISO(), 10), reportsIn: "2/4", defenseDate: addDays(todayISO(), 30), room: "قاعة المناقشات", jury: "أ.د. عبد الحميد بن صالح - أستاذ - جامعة بسكرة - مشرفا ومقررا" });
+  await add("defenses", { student: sts[6], title: "الأمن السيبراني والسيادة الرقمية", stage: "نوقشت", depositDate: d(1, 12, y - 1), plagiarism: 9, cscDate: d(2, 3, y - 1), csfDate: d(2, 20, y - 1), defenseDate: d(6, 10, y - 1), result: "مشرف جدا", finalDeposit: true, room: "قاعة المناقشات", jury: "أ.د. محمد بوعلام - أستاذ - جامعة باتنة 1 - رئيسا\nد. سعاد مرابط - أستاذ محاضر أ - جامعة بسكرة - مشرفا ومقررا\nد. كمال زروقي - أستاذ محاضر أ - جامعة بسكرة - ممتحنا\nأ.د. فاطمة الزهراء بن عمر - أستاذ - جامعة الجزائر 3 - ممتحنا\nد. عبد الرزاق حمادي - أستاذ محاضر أ - جامعة ورقلة - ممتحنا" });
+  await add("defenses", { student: sts[0], title: "الأمن الطاقوي في منطقة الساحل", stage: "في الخبرة", depositDate: addDays(todayISO(), -50), plagiarism: 12, cscDate: addDays(todayISO(), -35), csfDate: addDays(todayISO(), -20), reportsDue: addDays(todayISO(), 10), reportsIn: "2/4", defenseDate: addDays(todayISO(), 30), room: "قاعة المناقشات", jury: "أ.د. رشيد قاسمي - أستاذ - جامعة قسنطينة 3 - رئيسا\nأ.د. عبد الحميد بن صالح - أستاذ - جامعة بسكرة - مشرفا ومقررا\nد. نادية حمودي - أستاذ محاضر أ - جامعة بسكرة - ممتحنا\nد. يوسف بلعيد - أستاذ محاضر أ - جامعة بسكرة - ممتحنا" });
   const mk = (tpl, n) => PROCEDURES[tpl].steps.map((_, i) => ({ done: i < n, date: i < n ? addDays(todayISO(), -40 + i * 5) : "" }));
   await add("procedures", { ptype: "depot", subject: "أمينة بلقاسم", student: sts[0], opened: addDays(todayISO(), -50), due: addDays(todayISO(), 70), steps: mk("depot", 6), docsIn: PROCEDURES.depot.docs.slice(0, 6) });
   await add("procedures", { ptype: "extension", subject: "ليلى قاسمي", student: sts[4], opened: addDays(todayISO(), -40), due: addDays(todayISO(), -5), steps: mk("extension", 3), docsIn: PROCEDURES.extension.docs.slice(0, 2) });
